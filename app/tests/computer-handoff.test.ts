@@ -82,6 +82,40 @@ test("exact request completion takes a fresh snapshot before returning", async (
   ]);
 });
 
+test("a completed handoff cannot resume a Bot still on a Cloudflare check", async () => {
+  const challenge = {
+    kind: "cloudflare",
+    reason: "Verify you are human",
+    requestId: "request-1",
+  };
+  serve((path) =>
+    path.endsWith("/navigate")
+      ? { url: "https://example.com", challenge }
+      : path.endsWith("/snapshot")
+        ? {
+            snapshotId: 42,
+            url: "https://example.com",
+            title: "Just a moment...",
+            elements: [],
+            truncated: false,
+          }
+        : state("completed"),
+  );
+  const result = await runNavigation("bot-1", "https://example.com", "tool-1");
+  expect(result).toMatchObject({
+    ok: false,
+    handoffStatus: "completed",
+    challengeResolved: false,
+    snapshotId: 42,
+  });
+  expect(String(result.reason)).toContain("verification page");
+  expect(requests.map((request) => request.path)).toEqual([
+    "/api/v2/organizations/default/computers/bot-1/navigate",
+    "/api/v2/organizations/default/computers/bot-1/control?requestId=request-1",
+    "/api/v2/organizations/default/computers/bot-1/snapshot",
+  ]);
+});
+
 test.each(["expired", "cancelled", "interrupted"] as const)(
   "%s never means a person finished",
   async (status) => {
