@@ -164,6 +164,28 @@ export async function awaitHandoff(
           );
           return { ...next, challenge: nextChallenge };
         }
+        // The computer can omit `challenge` while a Cloudflare interstitial is
+        // still resolving. A completed handoff says who has the wheel, not that
+        // the destination page loaded. Never tell the Bot it can continue on
+        // the strength of a "Verification successful" interstitial alone.
+        const title = typeof snapshot.title === "string" ? snapshot.title : "";
+        const url = typeof snapshot.url === "string" ? snapshot.url : "";
+        if (
+          /^just a moment\.{0,3}$/i.test(title.trim()) ||
+          url.startsWith("chrome-error://")
+        ) {
+          answered.add(identity);
+          forgetHandoff(botId, requestId);
+          return {
+            ...snapshot,
+            ok: false,
+            requestId,
+            handoffStatus: "completed",
+            reason: url.startsWith("chrome-error://")
+              ? "The browser shows a connection error after the handoff. Check the connection before continuing."
+              : "The browser is still on the verification page after the handoff. Check it before continuing.",
+          };
+        }
         answered.add(identity);
         return {
           result: handedBack(lastRequest.reason),
